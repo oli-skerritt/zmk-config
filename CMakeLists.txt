@@ -1,0 +1,6 @@
+if(CONFIG_BATTERY_LOW_LED)
+  zephyr_library()
+  zephyr_library_sources(src/battery_low_led.c)
+  # ZMK's own headers (event manager, battery/activity events)
+  zephyr_library_include_directories(${CMAKE_SOURCE_DIR}/include)
+endif()

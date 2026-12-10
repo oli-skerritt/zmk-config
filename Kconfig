@@ -1,0 +1,29 @@
+config BATTERY_LOW_LED
+    bool "Blink the controller's LED when the battery is low"
+    depends on ZMK_BATTERY_REPORTING
+    depends on GPIO
+
+if BATTERY_LOW_LED
+
+config BATTERY_LOW_LED_THRESHOLD
+    int "Battery percentage below which the LED starts blinking"
+    range 1 99
+    default 20
+
+config BATTERY_LOW_LED_HYSTERESIS
+    int "Percentage above the threshold the battery must reach to stop blinking"
+    range 0 20
+    default 5
+    help
+      Stops the LED flickering on and off when the reading hovers
+      around the threshold.
+
+config BATTERY_LOW_LED_ON_MS
+    int "How long each blink lasts (ms)"
+    default 100
+
+config BATTERY_LOW_LED_PERIOD_MS
+    int "Time between the start of each blink (ms)"
+    default 10000
+
+endif
