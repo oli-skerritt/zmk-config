@@ -1,0 +1,5 @@
+description: Types the battery level of each keyboard half
+
+compatible: "zmk,behavior-battery-report"
+
+include: zero_param.yaml

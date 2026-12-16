@@ -1,3 +1,10 @@
+config BATTERY_REPORT_KEY
+    bool "&bat_report key that types each half's battery level"
+    default y
+    depends on DT_HAS_ZMK_BEHAVIOR_BATTERY_REPORT_ENABLED
+    depends on ZMK_SPLIT_ROLE_CENTRAL
+    depends on ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING
+
 config BATTERY_LOW_LED
     bool "Blink the controller's LED when the battery is low"
     depends on ZMK_BATTERY_REPORTING

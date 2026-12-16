@@ -15,6 +15,15 @@
 
 / {
 
+    behaviors {
+        // Types each half's battery level, e.g. "L 82% R 76%"
+        // (src/behavior_battery_report.c)
+        bat_report: battery_report {
+            compatible = "zmk,behavior-battery-report";
+            #binding-cells = <0>;
+        };
+    };
+
    // Activate ADJUST layer by pressing raise and lower
     conditional_layers {
         compatible = "zmk,conditional-layers";
@@ -88,19 +97,18 @@
         };
 
         adjust_layer {
-// ----------------------------------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------
 // | BTCLR | BT1  | BT2  |  BT3  |  BT4  |  BT5 |                |      |      |       |      |       |       |
 // |       |      |      |       |       |      |                |      |      |       |      |       |       |
 // |       |      |      |       |       |      |                |      |      |       |      |       |       |
-// |       |      |      |       |       |      |      |  |      |      |      |       |      |       |       |
+// |       |      |      |       |       | BATT |      |  |      |      |      |       |      |       |       |
 //                |      |       |       |      |      |  |      |      |      |       |      |
             display-name = "adjust";
             bindings = <
 &bt BT_CLR &bt BT_SEL 0 &bt BT_SEL 1 &bt BT_SEL 2 &bt BT_SEL 3 &bt BT_SEL 4               &none &none &none &none &none &none
 &none      &none        &none        &none        &none        &none                      &none &none &none &none &none &none
 &none      &none        &none        &none        &none        &none                      &none &none &none &none &none &none
-&none      &none        &none        &none        &none        &none        &none  &none  &none &none &none &none &none &none
+&none      &none        &none        &none        &none        &bat_report  &none  &none  &none &none &none &none &none &none
                         &none        &none        &none        &none        &none  &none  &none &none &none &none
             >;
         };
