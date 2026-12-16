@@ -2,6 +2,8 @@ config BATTERY_LOW_LED
     bool "Blink the controller's LED when the battery is low"
     depends on ZMK_BATTERY_REPORTING
     depends on GPIO
+    # Only on boards with a 'blue_led' (nice!nano and clones), not the XIAO dongle
+    depends on $(dt_nodelabel_enabled,blue_led)
 
 if BATTERY_LOW_LED
 

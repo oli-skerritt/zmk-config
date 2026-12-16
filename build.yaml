@@ -19,9 +19,23 @@
 #
 ---
 include:
-  - board: nice_nano_v2
-    shield: sofle_left
+  # --- Shared by both setups ---
+  # The right half is a peripheral either way, so one build works for both.
   - board: nice_nano_v2
     shield: sofle_right
   - board: nice_nano_v2
     shield: settings_reset
+
+  # --- Direct setup: left half connects to the computer ---
+  - board: nice_nano_v2
+    shield: sofle_left
+
+  # --- Dongle setup: XIAO plugs into the computer, both halves connect to it ---
+  - board: seeeduino_xiao_ble
+    shield: sofle_dongle
+  - board: seeeduino_xiao_ble
+    shield: settings_reset
+  - board: nice_nano_v2
+    shield: sofle_left
+    cmake-args: -DCONFIG_ZMK_SPLIT=y -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
+    artifact-name: sofle_left_for_dongle-nice_nano_v2-zmk
