@@ -81,7 +81,7 @@ static uint32_t char_to_key(char ch) {
         return A + (ch - 'a');
     }
     if (ch >= 'A' && ch <= 'Z') {
-        return LS(A + (ch - 'A'));
+        return LS((A + (ch - 'A')));
     }
     if (ch >= '1' && ch <= '9') {
         return N1 + (ch - '1');

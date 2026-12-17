@@ -3,9 +3,14 @@
  * central, and how often it has disconnected since the central started, e.g.
  * "L -58dBm 0 drops R -81dBm 3 drops".
  *
- * Signal strength is averaged over about half a second, because it varies
- * from one radio channel to the next. Drops include a half going to sleep.
- * In the direct setup the left half is the central, so only R is typed.
+ * Signal strength is averaged over about two seconds, because an idle half
+ * only sends a packet every ~230 ms and readings vary from one radio channel
+ * to the next. Drops include a half going to sleep. In the direct setup the
+ * left half is the central, so only R is typed.
+ *
+ * The reading comes straight from the Bluetooth controller, which lives in
+ * the same firmware image: no HCI round trip, so nothing here can block
+ * ZMK's work queue or time out.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -19,8 +24,6 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
-#include <zephyr/net/buf.h>
-#include <zephyr/sys/byteorder.h>
 
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
@@ -31,8 +34,16 @@
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
-#define SAMPLE_COUNT 10
-#define SAMPLE_INTERVAL_MS 50
+/*
+ * Zephyr's software link layer (subsys/bluetooth/controller/ll_sw/ull_conn.c,
+ * built with CONFIG_BT_CTLR_CONN_RSSI). Returns an HCI status (0 = ok) and the
+ * RSSI of the latest packet received on the connection as a positive number
+ * of dB below 0 dBm, or 127 when no reading is available.
+ */
+extern uint8_t ll_rssi_get(uint16_t handle, uint8_t *rssi);
+
+#define SAMPLE_COUNT 20
+#define SAMPLE_INTERVAL_MS 100
 #define RSSI_UNAVAILABLE 127
 
 struct link_stats {
@@ -51,7 +62,9 @@ static struct link_stats *link_for_conn(struct bt_conn *conn) {
         return NULL;
     }
 
-    // Known addresses return their fixed slot, which is also the split source
+    // ZMK stores each half's address before connecting to it, so for a
+    // central-role connection this only looks the address up: the slot it
+    // returns is the same number the split code uses as the event source.
     int source = zmk_ble_put_peripheral_addr(bt_conn_get_dst(conn));
     if (source < 0 || source >= ZMK_SPLIT_BLE_PERIPHERAL_COUNT) {
         return NULL;
@@ -75,38 +88,30 @@ BT_CONN_CB_DEFINE(link_report_conn_callbacks) = {
     .disconnected = link_disconnected,
 };
 
-static int read_rssi(struct bt_conn *conn, int8_t *rssi) {
+/* Latest reading in dBm, or 0 if none is available */
+static int read_rssi_dbm(struct bt_conn *conn) {
     uint16_t handle;
-    int err = bt_hci_get_conn_handle(conn, &handle);
-    if (err < 0) {
-        return err;
+    if (bt_hci_get_conn_handle(conn, &handle) < 0) {
+        return 0;
     }
 
-    struct bt_hci_cp_read_rssi *cp;
-    struct net_buf *buf = bt_hci_cmd_create(BT_HCI_OP_READ_RSSI, sizeof(*cp));
-    if (buf == NULL) {
-        return -ENOBUFS;
+    uint8_t rssi;
+    // 0 means no packet has been measured yet
+    if (ll_rssi_get(handle, &rssi) != 0 || rssi == 0 || rssi >= RSSI_UNAVAILABLE) {
+        return 0;
     }
-    cp = net_buf_add(buf, sizeof(*cp));
-    cp->handle = sys_cpu_to_le16(handle);
-
-    struct net_buf *rsp = NULL;
-    err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_RSSI, buf, &rsp);
-    if (err < 0) {
-        return err;
-    }
-
-    const struct bt_hci_rp_read_rssi *rp = (const void *)rsp->data;
-    *rssi = rp->rssi;
-    net_buf_unref(rsp);
-    return 0;
+    return -(int)rssi;
 }
 
 static void sample_conn(struct bt_conn *conn, void *data) {
     struct link_stats *link = link_for_conn(conn);
-    int8_t rssi;
-    if (link != NULL && read_rssi(conn, &rssi) == 0 && rssi != RSSI_UNAVAILABLE) {
-        link->rssi_sum += rssi;
+    if (link == NULL) {
+        return;
+    }
+
+    int dbm = read_rssi_dbm(conn);
+    if (dbm != 0) {
+        link->rssi_sum += dbm;
         link->rssi_count++;
     }
 }
