@@ -1,3 +1,8 @@
+config SPLIT_RECONNECT
+    bool "Keep retrying to reach the central while disconnected"
+    default y
+    depends on ZMK_SPLIT_BLE && !ZMK_SPLIT_ROLE_CENTRAL
+
 config BATTERY_REPORT_KEY
     bool "&bat_report key that types each half's battery level"
     default y

@@ -1,9 +1,10 @@
-if(CONFIG_BATTERY_LOW_LED OR CONFIG_REPORT_COMMON OR
+if(CONFIG_BATTERY_LOW_LED OR CONFIG_REPORT_COMMON OR CONFIG_SPLIT_RECONNECT OR
    (CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING AND NOT CONFIG_ZMK_BATTERY_REPORTING))
   zephyr_library()
   # ZMK's own headers (event manager, behaviors, battery/activity events)
   zephyr_library_include_directories(${CMAKE_SOURCE_DIR}/include)
   zephyr_library_sources_ifdef(CONFIG_BATTERY_LOW_LED src/battery_low_led.c)
+  zephyr_library_sources_ifdef(CONFIG_SPLIT_RECONNECT src/split_reconnect.c)
   zephyr_library_sources_ifdef(CONFIG_REPORT_COMMON src/report_common.c)
   zephyr_library_sources_ifdef(CONFIG_BATTERY_REPORT_KEY src/behavior_battery_report.c)
   zephyr_library_sources_ifdef(CONFIG_LINK_REPORT_KEY src/behavior_link_report.c)
