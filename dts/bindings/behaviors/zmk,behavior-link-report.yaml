@@ -1,0 +1,5 @@
+description: Types the signal strength and disconnect count of each keyboard half
+
+compatible: "zmk,behavior-link-report"
+
+include: zero_param.yaml

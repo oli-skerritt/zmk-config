@@ -4,6 +4,21 @@ config BATTERY_REPORT_KEY
     depends on DT_HAS_ZMK_BEHAVIOR_BATTERY_REPORT_ENABLED
     depends on ZMK_SPLIT_ROLE_CENTRAL
     depends on ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING
+    select REPORT_COMMON
+
+config LINK_REPORT_KEY
+    bool "&link_report key that types each half's signal strength"
+    default y
+    depends on DT_HAS_ZMK_BEHAVIOR_LINK_REPORT_ENABLED
+    depends on ZMK_SPLIT_BLE && ZMK_SPLIT_ROLE_CENTRAL
+    select REPORT_COMMON
+    # Make the Bluetooth controller measure signal strength per connection
+    imply BT_CTLR_ADVANCED_FEATURES
+    imply BT_CTLR_CONN_RSSI
+
+# Typing and left/right detection shared by the report keys
+config REPORT_COMMON
+    bool
 
 config BATTERY_LOW_LED
     bool "Blink the controller's LED when the battery is low"

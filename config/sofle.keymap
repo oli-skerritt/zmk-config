@@ -22,6 +22,13 @@
             compatible = "zmk,behavior-battery-report";
             #binding-cells = <0>;
         };
+
+        // Types each half's signal strength and disconnect count, e.g.
+        // "L -58dBm 0 drops R -81dBm 3 drops" (src/behavior_link_report.c)
+        link_report: link_report {
+            compatible = "zmk,behavior-link-report";
+            #binding-cells = <0>;
+        };
     };
 
    // Activate ADJUST layer by pressing raise and lower
@@ -39,13 +46,13 @@
         default_layer {
             display-name = "default";
 // ------------------------------------------------------------------------------------------------------------
-// |   `   |  1  |  2  |  3   |  4   |  5   |                   |  6   |  7    |  8    |  9   |   0   |       |
+// |   `   |  1  |  2  |  3   |  4   |  5   |                   |  6   |  7    |  8    |  9   |   0   |   -   |
 // |  ESC  |  Q  |  W  |  E   |  R   |  T   |                   |  Y   |  U    |  I    |  O   |   P   | BKSPC |
 // |  TAB  |  A  |  S  |  D   |  F   |  G   |                   |  H   |  J    |  K    |  L   |   ;   |   '   |
 // | SHIFT |  Z  |  X  |  C   |  V   |  B   |  MUTE  |  | PLAY  |  N   |  M    |  ,    |  .   |   /   | SHIFT |
 //               | GUI | ALT  | CTRL | LOWER|  SPACE |  | ENTER | RAISE| CTRL  | ALT   | GUI  |
             bindings = <
-&kp GRAVE &kp N1 &kp N2   &kp N3   &kp N4    &kp N5                           &kp N6 &kp N7    &kp N8    &kp N9   &kp N0   &none
+&kp GRAVE &kp N1 &kp N2   &kp N3   &kp N4    &kp N5                           &kp N6 &kp N7    &kp N8    &kp N9   &kp N0   &kp MINUS
 &kp ESC   &kp Q  &kp W    &kp E    &kp R     &kp T                            &kp Y  &kp U     &kp I     &kp O    &kp P    &kp BSPC
 &kp TAB   &kp A  &kp S    &kp D    &kp F     &kp G                            &kp H  &kp J     &kp K     &kp L    &kp SEMI &kp SQT
 &kp LSHFT &kp Z  &kp X    &kp C    &kp V     &kp B      &kp C_MUTE &kp C_PP   &kp N  &kp M     &kp COMMA &kp DOT  &kp FSLH &kp RSHFT
@@ -101,14 +108,14 @@
 // | BTCLR | BT1  | BT2  |  BT3  |  BT4  |  BT5 |                |      |      |       |      |       |       |
 // |       |      |      |       |       |      |                |      |      |       |      |       |       |
 // |       |      |      |       |       |      |                |      |      |       |      |       |       |
-// |       |      |      |       |       | BATT |      |  |      |      |      |       |      |       |       |
+// |       |      |      |       | SIGNAL| BATT |      |  |      |      |      |       |      |       |       |
 //                |      |       |       |      |      |  |      |      |      |       |      |
             display-name = "adjust";
             bindings = <
 &bt BT_CLR &bt BT_SEL 0 &bt BT_SEL 1 &bt BT_SEL 2 &bt BT_SEL 3 &bt BT_SEL 4               &none &none &none &none &none &none
 &none      &none        &none        &none        &none        &none                      &none &none &none &none &none &none
 &none      &none        &none        &none        &none        &none                      &none &none &none &none &none &none
-&none      &none        &none        &none        &none        &bat_report  &none  &none  &none &none &none &none &none &none
+&none      &none        &none        &none        &link_report &bat_report  &none  &none  &none &none &none &none &none &none
                         &none        &none        &none        &none        &none  &none  &none &none &none &none
             >;
         };
