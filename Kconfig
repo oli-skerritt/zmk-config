@@ -55,4 +55,20 @@ config BATTERY_LOW_LED_PERIOD_MS
     int "Time between the start of each blink (ms)"
     default 10000
 
+config BATTERY_LOW_LED_AWAKE_BLINK
+    bool "Also give a short blink every few seconds while awake"
+    help
+      Shows whether a half is asleep: no blink means asleep (or flat).
+      The low-battery blink replaces it when the battery is low.
+
+config BATTERY_LOW_LED_AWAKE_ON_MS
+    int "How long each awake blink lasts (ms)"
+    default 50
+    depends on BATTERY_LOW_LED_AWAKE_BLINK
+
+config BATTERY_LOW_LED_AWAKE_PERIOD_MS
+    int "Time between the start of each awake blink (ms)"
+    default 5000
+    depends on BATTERY_LOW_LED_AWAKE_BLINK
+
 endif
