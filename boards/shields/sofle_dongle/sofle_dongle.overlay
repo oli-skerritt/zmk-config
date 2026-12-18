@@ -64,3 +64,13 @@ RC(3,0) RC(3,1) RC(3,2) RC(3,3) RC(3,4) RC(3,5) RC(4,5) RC(4,6) RC(3,6) RC(3,7) 
         triggers-per-rotation = <20>;
     };
 };
+
+/*
+ * Extra USB serial port next to the keyboard, used by src/status_serial.c to
+ * report each half's status to tools/sofle_status.pyw.
+ */
+&zephyr_udc0 {
+    status_uart: status_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};

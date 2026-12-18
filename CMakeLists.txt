@@ -8,6 +8,7 @@ if(CONFIG_BATTERY_LOW_LED OR CONFIG_REPORT_COMMON OR CONFIG_SPLIT_RECONNECT OR
   zephyr_library_sources_ifdef(CONFIG_REPORT_COMMON src/report_common.c)
   zephyr_library_sources_ifdef(CONFIG_BATTERY_REPORT_KEY src/behavior_battery_report.c)
   zephyr_library_sources_ifdef(CONFIG_LINK_REPORT_KEY src/behavior_link_report.c)
+  zephyr_library_sources_ifdef(CONFIG_STATUS_SERIAL src/status_serial.c)
 
   # ZMK v0.3 only builds the battery event definitions when the device has a
   # battery of its own, but a battery-less central (the dongle) that fetches

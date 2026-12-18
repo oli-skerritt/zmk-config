@@ -21,6 +21,17 @@ config LINK_REPORT_KEY
     imply BT_CTLR_ADVANCED_FEATURES
     imply BT_CTLR_CONN_RSSI
 
+config STATUS_SERIAL
+    bool "Send each half's status over a USB serial port (for tools/sofle_status.pyw)"
+    depends on ZMK_SPLIT_BLE && ZMK_SPLIT_ROLE_CENTRAL && ZMK_USB
+    depends on ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING
+    # Needs a 'status_uart' zephyr,cdc-acm-uart node (sofle_dongle.overlay)
+    depends on $(dt_nodelabel_enabled,status_uart)
+    select SERIAL
+    select REPORT_COMMON
+    imply BT_CTLR_ADVANCED_FEATURES
+    imply BT_CTLR_CONN_RSSI
+
 # Typing and left/right detection shared by the report keys
 config REPORT_COMMON
     bool
