@@ -1,6 +1,5 @@
 /*
- * Blink the controller's blue LED while the battery is low, and optionally
- * give a short blink every few seconds while awake (to show it isn't asleep).
+ * Blink the controller's blue LED while the battery is low.
  *
  * Runs independently on each half of a split keyboard, using that half's
  * own battery reading. The LED is forced off before deep sleep, because
@@ -31,18 +30,6 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 BUILD_ASSERT(CONFIG_BATTERY_LOW_LED_ON_MS < CONFIG_BATTERY_LOW_LED_PERIOD_MS,
              "BATTERY_LOW_LED_ON_MS must be shorter than BATTERY_LOW_LED_PERIOD_MS");
 
-#if IS_ENABLED(CONFIG_BATTERY_LOW_LED_AWAKE_BLINK)
-BUILD_ASSERT(CONFIG_BATTERY_LOW_LED_AWAKE_ON_MS < CONFIG_BATTERY_LOW_LED_AWAKE_PERIOD_MS,
-             "BATTERY_LOW_LED_AWAKE_ON_MS must be shorter than BATTERY_LOW_LED_AWAKE_PERIOD_MS");
-#define AWAKE_BLINK true
-#define AWAKE_ON_MS CONFIG_BATTERY_LOW_LED_AWAKE_ON_MS
-#define AWAKE_PERIOD_MS CONFIG_BATTERY_LOW_LED_AWAKE_PERIOD_MS
-#else
-#define AWAKE_BLINK false
-#define AWAKE_ON_MS 0
-#define AWAKE_PERIOD_MS 0
-#endif
-
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(LED_NODE, gpios);
 
 static bool led_ready;
@@ -61,21 +48,18 @@ static void blink_work_handler(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(blink_work, blink_work_handler);
 
 static void blink_work_handler(struct k_work *work) {
-    if (sleeping || !led_ready || !(battery_low || AWAKE_BLINK)) {
+    if (!battery_low || sleeping || !led_ready) {
         led_set(false);
         return;
     }
 
-    // Low battery: longer, slower blink. Otherwise the short "awake" blink.
-    uint32_t on_ms = battery_low ? CONFIG_BATTERY_LOW_LED_ON_MS : AWAKE_ON_MS;
-    uint32_t period_ms = battery_low ? CONFIG_BATTERY_LOW_LED_PERIOD_MS : AWAKE_PERIOD_MS;
-
     if (led_on) {
         led_set(false);
-        k_work_schedule(&blink_work, K_MSEC(period_ms - on_ms));
+        k_work_schedule(&blink_work, K_MSEC(CONFIG_BATTERY_LOW_LED_PERIOD_MS -
+                                            CONFIG_BATTERY_LOW_LED_ON_MS));
     } else {
         led_set(true);
-        k_work_schedule(&blink_work, K_MSEC(on_ms));
+        k_work_schedule(&blink_work, K_MSEC(CONFIG_BATTERY_LOW_LED_ON_MS));
     }
 }
 
@@ -140,8 +124,8 @@ static int battery_low_led_init(void) {
 
     led_ready = true;
 
-    // Start the awake blink, or a low-battery blink if a reading arrived early.
-    if (battery_low || AWAKE_BLINK) {
+    // In case a low reading arrived before this ran.
+    if (battery_low) {
         k_work_reschedule(&blink_work, K_NO_WAIT);
     }
 
