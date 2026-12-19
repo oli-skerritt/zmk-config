@@ -6,6 +6,11 @@
  *   S <uptime s> <slot> <side L/R/?> <connected 0/1> <signal dBm, 0 = none>
  *     <battery %, -1 = unknown> <drops> <seconds since a key on that half, -1 = none>
  *
+ * For a connected half that records why it started (src/wake_report.c), also:
+ *
+ *   W <uptime s> <slot> <side> <reset reason, hex> <key rows, hex>
+ *     <port 0 pins, hex> <port 1 pins, hex> <sleeps after s> <half's uptime s>
+ *
  * Writing never blocks: if nothing on the computer is reading, the USB
  * serial driver discards the oldest data.
  *
@@ -13,9 +18,11 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
@@ -28,10 +35,15 @@
 #include <zmk/split/central.h>
 
 #include "report_common.h"
+#include "wake_report.h"
 
 #define REPORT_INTERVAL_MS 5000
 #define SAMPLE_INTERVAL_MS 500
 #define RSSI_UNAVAILABLE 127
+
+/* Wait for encryption and ZMK's own setup before reading the wake record */
+#define WAKE_READ_DELAY_MS 3000
+#define WAKE_READ_TRIES 4
 
 /* See behavior_link_report.c */
 extern uint8_t ll_rssi_get(uint16_t handle, uint8_t *rssi);
@@ -44,6 +56,14 @@ struct half_state {
     int rssi_sum;
     int rssi_count;
     int64_t last_key_ms; // 0 = no key seen yet
+
+    struct bt_gatt_read_params wake_read;
+    bool wake_reading; // a read is under way and owns wake_read
+    int wake_tries_left;
+    int64_t wake_try_ms;  // when to try reading the record next
+    int64_t wake_read_ms; // when the record was read
+    bool wake_valid;
+    struct wake_record wake;
 };
 
 static struct half_state halves[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
@@ -65,6 +85,8 @@ static int slot_for_conn(struct bt_conn *conn) {
     return slot;
 }
 
+static const struct bt_uuid_128 wake_uuid = BT_UUID_INIT_128(WAKE_REPORT_RECORD_UUID);
+
 static void tick_work_handler(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(tick_work, tick_work_handler);
 
@@ -79,6 +101,9 @@ static void on_connected(struct bt_conn *conn, uint8_t err) {
         return;
     }
     halves[slot].connected = true;
+    halves[slot].wake_valid = false;
+    halves[slot].wake_tries_left = WAKE_READ_TRIES;
+    halves[slot].wake_try_ms = k_uptime_get() + WAKE_READ_DELAY_MS;
     report_soon();
 }
 
@@ -91,6 +116,8 @@ static void on_disconnected(struct bt_conn *conn, uint8_t reason) {
         halves[slot].drops++;
     }
     halves[slot].connected = false;
+    halves[slot].wake_valid = false;
+    halves[slot].wake_tries_left = 0;
     halves[slot].rssi_sum = 0;
     halves[slot].rssi_count = 0;
     report_soon();
@@ -112,10 +139,55 @@ static int status_position_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(status_serial, status_position_listener);
 ZMK_SUBSCRIPTION(status_serial, zmk_position_state_changed);
 
+static uint8_t on_wake_read(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_params *params,
+                            const void *data, uint16_t length) {
+    struct half_state *h = CONTAINER_OF(params, struct half_state, wake_read);
+
+    h->wake_reading = false;
+
+    // On an error, the next try (if any is left) happens from the tick
+    if (!err && data != NULL && length == sizeof(h->wake) && h->connected) {
+        memcpy(&h->wake, data, sizeof(h->wake));
+        h->wake_read_ms = k_uptime_get();
+        h->wake_tries_left = 0;
+        h->wake_valid = true;
+        report_soon();
+    }
+    return BT_GATT_ITER_STOP;
+}
+
+static void read_wake_record(struct bt_conn *conn, struct half_state *h) {
+    int64_t now = k_uptime_get();
+    if (h->wake_reading || h->wake_valid || h->wake_tries_left <= 0 || now < h->wake_try_ms) {
+        return;
+    }
+    h->wake_tries_left--;
+    h->wake_try_ms = now + WAKE_READ_DELAY_MS;
+
+    h->wake_read = (struct bt_gatt_read_params){
+        .func = on_wake_read,
+        .handle_count = 0, // read by UUID
+        .by_uuid =
+            {
+                .start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE,
+                .end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE,
+                .uuid = &wake_uuid.uuid,
+            },
+    };
+    h->wake_reading = true;
+    if (bt_gatt_read(conn, &h->wake_read) < 0) {
+        h->wake_reading = false;
+    }
+}
+
 static void sample_conn(struct bt_conn *conn, void *data) {
     int slot = slot_for_conn(conn);
     uint16_t handle;
     uint8_t rssi;
+
+    if (slot >= 0 && halves[slot].connected) {
+        read_wake_record(conn, &halves[slot]);
+    }
 
     if (slot < 0 || bt_hci_get_conn_handle(conn, &handle) < 0 ||
         ll_rssi_get(handle, &rssi) != 0 || rssi == 0 || rssi >= RSSI_UNAVAILABLE) {
@@ -155,6 +227,15 @@ static void report(void) {
                  (unsigned long)(now / 1000), i, side, h->connected ? 1 : 0, rssi, battery,
                  (unsigned int)h->drops, idle);
         write_str(line);
+
+        if (h->wake_valid) {
+            unsigned long up = h->wake.uptime_s + (now - h->wake_read_ms) / 1000;
+            snprintf(line, sizeof(line), "W %lu %d %c %lx %x %lx %lx %u %lu\r\n",
+                     (unsigned long)(now / 1000), i, side, (unsigned long)h->wake.reset_reason,
+                     h->wake.rows, (unsigned long)h->wake.latch0, (unsigned long)h->wake.latch1,
+                     h->wake.sleep_s, up);
+            write_str(line);
+        }
 
         h->rssi_sum = 0;
         h->rssi_count = 0;

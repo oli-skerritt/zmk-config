@@ -1,11 +1,12 @@
 """
 Sofle status window: shows whether each half is connected, asleep or has
-dropped out, with battery, signal and a battery history chart.
+dropped out, what woke it, battery, signal and a battery history chart.
 
 Reads the status lines the dongle sends over its USB serial port
 (src/status_serial.c). Windows only, standard Python only: double-click to run.
 
-History is kept in %LOCALAPPDATA%\\sofle_status\\history.csv.
+History is kept in %LOCALAPPDATA%\\sofle_status: history.csv (battery and
+connection) and wakes.csv (every start or wake-up and its cause).
 """
 
 import csv
@@ -21,17 +22,24 @@ import winreg
 from datetime import datetime
 
 USB_ID = "VID_1D50&PID_615E"  # ZMK's USB vendor/product ID
-SLEEP_AFTER_S = 600           # halves sleep after 10 min without a key
+SLEEP_AFTER_S = 600           # until a half reports its own sleep time
 HISTORY_HOURS = 24
 LOG_EVERY_S = 60
 
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "."), "sofle_status")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.csv")
+WAKES_FILE = os.path.join(DATA_DIR, "wakes.csv")
 SIDES_FILE = os.path.join(DATA_DIR, "sides.json")
 
 GREEN, GREY, RED, AMBER = "#2f9e44", "#868e96", "#e03131", "#f08c00"
 SIDE_COLOURS = {"L": "#4c6ef5", "R": "#e8590c"}
 SIDE_NAMES = {"L": "Left", "R": "Right"}
+
+ROW_NAMES = ["number row", "Q row", "A row", "Z row", "thumb keys / knob press"]
+
+# nRF52840 RESETREAS bits
+RESET_PIN, WATCHDOG, SOFT_RESET, LOCKUP = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+WOKE_FROM_SLEEP, WOKE_BY_USB = 1 << 16, 1 << 20
 
 
 # ---------------------------------------------------------------- serial port
@@ -127,6 +135,31 @@ class Half:
         self.idle = -1
         self.since = time.time()
         self.asleep = False
+        self.sleep_after = SLEEP_AFTER_S
+        self.boot_time = None   # when it last started, once reported
+        self.cause = ""
+
+
+def wake_cause(reset, rows, port0, port1):
+    """Plain-words reason a half started, from its wake record."""
+    # Several bits can be set the first time, left over from older firmware
+    if reset & (SOFT_RESET | RESET_PIN):
+        return "restarted (flashing or reset button)"
+    if reset & (LOCKUP | WATCHDOG):
+        return "restarted after a CRASH"
+    if reset & WOKE_BY_USB:
+        return "woken by plugging in USB"
+    if reset & WOKE_FROM_SLEEP:
+        names = [ROW_NAMES[i] if i < len(ROW_NAMES) else "row %d" % (i + 1)
+                 for i in range(8) if rows >> i & 1]
+        if names:
+            return "woken by " + " + ".join(names)
+        pins = ["P%d.%02d" % (port, i) for port, latch in ((0, port0), (1, port1))
+                for i in range(32) if latch >> i & 1]
+        return "woken by " + ("pin " + ", ".join(pins) if pins else "something other than a key")
+    if reset == 0:
+        return "started after LOSING POWER"
+    return "restarted (unknown reason 0x%x)" % reset
 
 
 def load_json(path, default):
@@ -135,6 +168,20 @@ def load_json(path, default):
             return json.load(f)
     except (OSError, ValueError):
         return default
+
+
+def volts(pct):
+    """Battery voltage behind a percentage.
+
+    The halves only send a percentage, but ZMK works it out from the voltage
+    as mV * 2 / 15 - 459 (rounded down), so each 1% is a 7.5 mV step. Below
+    3.45 V it always sends 0, and from about 4.19 V always 100.
+    """
+    if pct <= 0:
+        return "3.45 V or less"
+    if pct >= 100:
+        return "4.19 V or more"
+    return "%.2f V" % (((pct + 459) * 7.5 + 3.75) / 1000)
 
 
 def ago(seconds):
@@ -187,6 +234,7 @@ class App:
         self.status.pack(fill="x", side="bottom", pady=(10, 0))
 
         threading.Thread(target=reader_thread, args=(self.queue,), daemon=True).start()
+        self.load_wakes()
         self.poll()
         self.refresh()
 
@@ -201,7 +249,7 @@ class App:
                           anchor="w", justify="left")
         detail.pack(fill="x")
         stats = tk.Label(f, text="", bg="#f8f9fa", fg="#212529", font=("Segoe UI", 10),
-                         anchor="w", justify="left")
+                         anchor="w", justify="left", wraplength=270)
         stats.pack(fill="x", pady=(6, 0))
         return {"frame": f, "state": state, "detail": detail, "stats": stats}
 
@@ -233,6 +281,9 @@ class App:
 
     def handle_line(self, line):
         parts = line.split()
+        if len(parts) == 10 and parts[0] == "W":
+            self.handle_wake(parts)
+            return
         if len(parts) != 9 or parts[0] != "S":
             return
         try:
@@ -263,17 +314,17 @@ class App:
                 was = "sleeping" if h.asleep else "disconnected"
                 self.event("%s reconnected (was %s for %s)" % (name, was, ago(now - h.since)))
             else:
-                h.asleep = idle >= SLEEP_AFTER_S - 10
+                h.asleep = idle >= h.sleep_after - 10
                 if h.asleep:
                     self.event("%s went to sleep (no key for %s)" % (name, ago(idle)))
                 else:
                     extra = (", last key %s ago" % ago(idle)) if idle >= 0 else ""
-                    bat_txt = (", battery %d%%" % h.battery) if h.battery >= 0 else ""
+                    bat_txt = (", battery %d%% (%s)" % (h.battery, volts(h.battery))) if h.battery >= 0 else ""
                     self.event("%s LOST CONNECTION%s%s" % (name, extra, bat_txt))
             h.since = now
         elif h.connected is None:
             h.since = now
-            h.asleep = not connected and idle >= SLEEP_AFTER_S - 10
+            h.asleep = not connected and idle >= h.sleep_after - 10
 
         h.connected = connected
         h.rssi = rssi
@@ -284,6 +335,57 @@ class App:
 
         if connected != (self.history_last_connected(side)) or now - self.last_logged[side] >= LOG_EVERY_S:
             self.log(side, h)
+
+    def handle_wake(self, parts):
+        try:
+            reset, rows, port0, port1 = (int(p, 16) for p in parts[4:8])
+            sleep_after, uptime = int(parts[8]), int(parts[9])
+        except ValueError:
+            return
+        side = self.slot_sides.get(parts[2])
+        if side not in ("L", "R"):
+            return
+
+        h = self.halves[side]
+        h.sleep_after = sleep_after or float("inf")
+        boot = time.time() - uptime
+        # The same start is reported every few seconds. Two real starts are
+        # always further apart than this.
+        if h.boot_time is not None and abs(boot - h.boot_time) < 5:
+            h.boot_time = boot      # follow any clock drift
+            return
+
+        h.boot_time = boot
+        h.cause = wake_cause(reset, rows, port0, port1)
+        self.wake_event(side, boot, h.cause)
+        new = not os.path.exists(WAKES_FILE)
+        with open(WAKES_FILE, "a", encoding="utf8", newline="") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["time", "date", "side", "cause", "reset_reason", "rows",
+                            "port0_pins", "port1_pins"])
+            w.writerow([round(boot), datetime.fromtimestamp(boot).strftime("%Y-%m-%d %H:%M:%S"),
+                        side, h.cause, "0x" + parts[4], "0x" + parts[5], "0x" + parts[6],
+                        "0x" + parts[7]])
+
+    def wake_event(self, side, when, cause):
+        self.event("%s %s" % (SIDE_NAMES[side], cause), when)
+
+    def load_wakes(self):
+        """Show the latest recorded starts again after reopening the window."""
+        try:
+            with open(WAKES_FILE, encoding="utf8", newline="") as f:
+                rows = list(csv.DictReader(f))
+        except OSError:
+            return
+        for r in rows[-50:]:
+            try:
+                when, side, cause = float(r["time"]), r["side"], r["cause"]
+                h = self.halves[side]
+            except (KeyError, TypeError, ValueError):
+                continue
+            h.boot_time, h.cause = when, cause
+            self.wake_event(side, when, cause)
 
     # ------------------------------------------------------------- history
 
@@ -325,9 +427,11 @@ class App:
 
     # ------------------------------------------------------------- display
 
-    def event(self, text):
-        self.events.insert(0, datetime.now().strftime("%H:%M:%S  ") + text)
-        if "LOST" in text:
+    def event(self, text, when=None):
+        t = datetime.fromtimestamp(when) if when else datetime.now()
+        day = "" if t.date() == datetime.now().date() else t.strftime("%d %b ")
+        self.events.insert(0, day + t.strftime("%H:%M:%S  ") + text)
+        if any(w in text for w in ("LOST", "LOSING", "CRASH")):
             self.events.itemconfig(0, fg=RED)
 
     def refresh(self):
@@ -358,12 +462,15 @@ class App:
             if h.battery >= 0:
                 low = "  (low)" if h.battery < 20 else ""
                 known = "" if h.connected else "  (last known)"
-                lines.append("Battery  %d%%%s%s" % (h.battery, low, known))
+                lines.append("Battery  %d%%, %s%s%s" % (h.battery, volts(h.battery), low, known))
             if h.connected and h.rssi:
                 quality = "good" if h.rssi > -70 else "ok" if h.rssi > -85 else "weak"
                 lines.append("Signal  %d dBm (%s)" % (h.rssi, quality))
             if h.idle >= 0:
                 lines.append("Last key  %s ago" % ago(h.idle))
+            if h.boot_time is not None:
+                lines.append("Last start  %s, %s" % (
+                    datetime.fromtimestamp(h.boot_time).strftime("%H:%M"), h.cause))
             lines.append("Drops since dongle start  %d" % h.drops)
             c["stats"].config(text="\n".join(lines))
         self.draw_chart()
