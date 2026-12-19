@@ -3,6 +3,13 @@ config SPLIT_RECONNECT
     default y
     depends on ZMK_SPLIT_BLE && !ZMK_SPLIT_ROLE_CENTRAL
 
+config WAKE_REPORT
+    bool "Blink the LED to show what woke this half (test builds only)"
+    depends on SOC_SERIES_NRF52X && GPIO
+    depends on $(dt_nodelabel_enabled,blue_led)
+    # Both use the same LED
+    depends on !BATTERY_LOW_LED
+
 config BATTERY_REPORT_KEY
     bool "&bat_report key that types each half's battery level"
     default y

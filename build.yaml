@@ -39,3 +39,14 @@ include:
     shield: sofle_left
     cmake-args: -DCONFIG_ZMK_SPLIT=y -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
     artifact-name: sofle_left_for_dongle-nice_nano_v2-zmk
+
+  # --- Wake-up test (dongle setup): sleeps after 1 minute and blinks what woke
+  # --- it. See src/wake_report.c for the blink codes. Not for everyday use.
+  - board: nice_nano_v2
+    shield: sofle_left
+    cmake-args: -DCONFIG_ZMK_SPLIT=y -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n -DCONFIG_WAKE_REPORT=y -DCONFIG_BATTERY_LOW_LED=n -DCONFIG_ZMK_IDLE_SLEEP_TIMEOUT=60000
+    artifact-name: TEST_wake_left-nice_nano_v2-zmk
+  - board: nice_nano_v2
+    shield: sofle_right
+    cmake-args: -DCONFIG_WAKE_REPORT=y -DCONFIG_BATTERY_LOW_LED=n -DCONFIG_ZMK_IDLE_SLEEP_TIMEOUT=60000
+    artifact-name: TEST_wake_right-nice_nano_v2-zmk
