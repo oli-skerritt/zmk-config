@@ -50,3 +50,11 @@ include:
     shield: sofle_right
     cmake-args: -DCONFIG_ZMK_IDLE_SLEEP_TIMEOUT=60000
     artifact-name: TEST_1min_sleep_right-nice_nano_v2-zmk
+
+  # --- Same 1 minute sleep test for the left half, with the DC/DC converter off.
+  # --- The left half loses power whenever it enters deep sleep; this checks
+  # --- whether its DC/DC circuit is the cause.
+  - board: nice_nano_v2
+    shield: sofle_left
+    cmake-args: -DCONFIG_ZMK_SPLIT=y -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n -DCONFIG_ZMK_IDLE_SLEEP_TIMEOUT=60000 -DCONFIG_BOARD_ENABLE_DCDC=n
+    artifact-name: TEST_no_dcdc_left-nice_nano_v2-zmk
